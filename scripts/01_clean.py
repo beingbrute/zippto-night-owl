@@ -61,6 +61,7 @@ stores = pd.read_csv(DATA / "stores.csv")
 store_city = o["store_id"].map(stores.set_index("store_id")["city"])
 counts["rows_where_city_disagrees_with_store_city"] = int((store_city != o["city"]).sum())
 print("rows where cleaned city != stores.csv city:", counts["rows_where_city_disagrees_with_store_city"])
+assert counts["rows_where_city_disagrees_with_store_city"] == 0, "city mapping disagrees with stores.csv"
 
 # ---------------------------------------------------------------- 3. refunds are negative rows linked by '-R'
 o["is_refund_row"] = o["order_id"].str.endswith("-R")
@@ -91,12 +92,14 @@ log("keep DELIVERED only (orders)", before, len(delivered) + 0, "cancelled and r
 refunds = o[o["status"] == "REFUNDED"].copy()
 counts["delivered_orders_clean"] = len(delivered)
 counts["refund_rows_clean"] = len(refunds)
+counts["cancelled_rows_clean"] = int((o["status"] == "CANCELLED").sum())
 
 # refund linkage sanity
 linked = refunds["linked_order_id"].isin(delivered["order_id"])
 counts["refund_rows_linked_to_a_delivered_order"] = int(linked.sum())
 counts["refund_rows_orphaned"] = int((~linked).sum())
 print("refund rows linked to a delivered order:", f"{linked.sum():,}", "| orphaned:", int((~linked).sum()))
+assert counts["refund_rows_orphaned"] == 0, "some refund rows have no delivered parent order"
 
 # ---------------------------------------------------------------- derived fields
 delivered["hour_ist"] = delivered["created_ist"].dt.hour
