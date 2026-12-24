@@ -18,8 +18,8 @@ p["period"] = p["is_night"].map({True: "Night", False: "Day"})
 p["on_time"] = p["delivered_minutes"] <= p["promised_minutes"]
 
 
-def check(name, sql_value, pandas_value):
-    ok = abs(float(sql_value) - float(pandas_value)) < 0.005
+def check(name, sql_value, pandas_value, tol=0.005):
+    ok = abs(float(sql_value) - float(pandas_value)) < tol
     print(("OK   " if ok else "FAIL ") + f"{name}: sql={sql_value} pandas={round(pandas_value, 4)}")
     assert ok, name
 
@@ -77,5 +77,42 @@ for row in sql["q07_worst_night_city"]:
     city_orders = night[night["city"] == row["city"]]
     city_fixed = (night_stores["city"] == row["city"]).sum() * nights * store_night_cost
     check(f"Q7 margin {row['city']}", row["margin_per_order"], (city_orders["variable_margin"].sum() - city_fixed) / len(city_orders))
+
+# Q6b build-up by hour band (all cities), Q6c break-even, Q6d fee-restored scenario, Q6e refund sensitivity
+band = pd.cut(p["hour_ist"], [-1, 3, 11, 17, 23], labels=["1 Night 00-03", "2 Morning 04-11", "3 Afternoon 12-17", "4 Evening 18-23"])
+p["store_cost"] = 0.0
+p.loc[night.index, "store_cost"] = total_fixed / len(night)
+p["margin_after_store_cost"] = p["variable_margin"] - p["store_cost"]
+for row in sql["q06b_margin_buildup"]:
+    if row["city"] == "All cities":
+        check(f"Q6b {row['hour_band']}", row["margin_per_order"], p[band == row["hour_band"]]["margin_after_store_cost"].mean())
+
+assign = pd.read_csv("data/experiment_assignment.csv").set_index("customer_id")["experiment_group"]
+night = night.assign(group=night["customer_id"].map(assign))
+for row in sql["q06c_break_even"]:
+    g = night if row["experiment_group"] == "all" else night[night["group"] == row["experiment_group"]]
+    check(f"Q6c margin {row['experiment_group']}", row["avg_variable_margin"], g["variable_margin"].mean())
+    check(f"Q6c break-even {row['experiment_group']}", row["break_even_orders"], store_night_cost / g["variable_margin"].mean(), tol=0.06)
+
+customers = pd.read_csv("data/customers.csv").set_index("customer_id")
+cust = customers.join(assign.rename("group"))
+now_total, restored_total = 0.0, 0.0
+for city in night_stores["city"].unique():
+    c_fixed = (night_stores["city"] == city).sum() * nights * store_night_cost
+    n_city = night[night["city"] == city]
+    users = cust[cust["city"] == city]
+    control_users = (users["group"] == "control").sum()
+    control_margin = n_city[n_city["group"] == "control"]["variable_margin"].sum()
+    now_total += n_city["variable_margin"].sum() - c_fixed
+    restored_total += control_margin / control_users * len(users) - c_fixed
+all_row = [r for r in sql["q06d_fee_restored"] if r["city"] == "All cities"][0]
+check("Q6d margin now (INR)", all_row["margin_now_inr"], now_total, tol=1)
+check("Q6d margin if fee restored (INR)", all_row["margin_if_fee_restored_inr"], restored_total, tol=1)
+
+p["after_refunds"] = p["variable_margin"] - cost["gross_margin_on_goods"] * p["refund_amount"]
+for row in sql["q06e_refund_sensitivity"]:
+    g = p[p["period"] == row["period"]]
+    fixed = total_fixed if row["period"] == "Night" else 0
+    check(f"Q6e margin after refunds {row['period']}", row["margin_per_order_after_refunds"], (g["after_refunds"].sum() - fixed) / len(g))
 
 print("\nAll checks passed.")
