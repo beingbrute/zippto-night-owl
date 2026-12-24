@@ -52,4 +52,30 @@ rr = p.groupby("period")["refund_amount"].sum() / p.groupby("period")["gmv"].sum
 for row in sql["q09_refund_rate"]:
     check(f"Q9 refund rate {row['period']}", row["refund_rate_pct"], rr[row["period"]])
 
+# Q6 / Q7 margin per order (rebuilt from the cost files, without the SQL views)
+cost = json.load(open("data/cost_sheet.json"))
+rider = pd.read_csv("data/cost_rider_by_hour.csv").set_index("hour")["rider_cost_per_order"]
+stores = pd.read_csv("data/stores.csv")
+nights = (pd.Timestamp("2026-11-22") - pd.Timestamp("2026-09-28")).days + 1
+store_night_cost = cost["night_store_cost_per_store_per_night_inr"]
+p["variable_margin"] = (
+    cost["gross_margin_on_goods"] * (p["gmv"] - p["discount"]) + p["delivery_fee"]
+    - p["hour_ist"].map(rider) - cost["packaging_cost_per_order"]
+)
+night = p[p["period"] == "Night"]
+night_stores = stores[stores["night_enabled"]]
+
+total_fixed = len(night_stores) * nights * store_night_cost
+for row in sql["q06_margin_per_order"]:
+    if row["period"] == "Day":
+        expected = p[p["period"] == "Day"]["variable_margin"].mean()
+    else:
+        expected = (night["variable_margin"].sum() - total_fixed) / len(night)
+    check(f"Q6 margin per order {row['period']}", row["margin_per_order"], expected)
+
+for row in sql["q07_worst_night_city"]:
+    city_orders = night[night["city"] == row["city"]]
+    city_fixed = (night_stores["city"] == row["city"]).sum() * nights * store_night_cost
+    check(f"Q7 margin {row['city']}", row["margin_per_order"], (city_orders["variable_margin"].sum() - city_fixed) / len(city_orders))
+
 print("\nAll checks passed.")

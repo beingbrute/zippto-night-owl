@@ -7,7 +7,8 @@ from pathlib import Path
 import duckdb
 
 con = duckdb.connect()                      # in-memory database, nothing to install or log in to
-con.execute(Path("sql/00_setup.sql").read_text())
+for f in sorted(Path("sql").glob("0*.sql")):   # setup files first, in order
+    con.execute(f.read_text())
 
 answers = {}
 for f in sorted(Path("sql").glob("q*.sql")):
