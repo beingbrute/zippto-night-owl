@@ -1,0 +1,78 @@
+"""Tests for ask.py. The expected numbers are ones already confirmed by the SQL answers."""
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from ask import answer, find_bands, find_cities, find_groups, find_metric, find_weeks
+
+CITIES = ["Bengaluru", "Gurugram", "Hyderabad", "Mumbai"]
+
+
+@pytest.fixture(scope="module")
+def orders():
+    return pd.read_csv(Path(__file__).parent / "orders_slim.csv.gz", parse_dates=["date"])
+
+
+def test_city_found_whatever_the_case():
+    assert find_cities("margin per order in hyderabad at night", CITIES) == ["Hyderabad"]
+    assert find_cities("MUMBAI and Bengaluru", CITIES) == ["Bengaluru", "Mumbai"]
+    assert find_cities("orders overall", CITIES) == []
+
+
+def test_bands_found():
+    assert find_bands("orders at night") == ["Night 00-03"]
+    assert find_bands("morning and evening") == ["Morning 04-11", "Evening 18-23"]
+    assert find_bands("orders overall") == []
+
+
+@pytest.mark.parametrize("question, metric", [
+    ("repeat rate of orders in mumbai", "repeat_rate"),
+    ("total margin in bengaluru", "total_margin"),
+    ("margin per order at night", "margin_per_order"),
+    ("how many orders at night", "orders"),
+    ("what is the average order value", "aov"),
+    ("on time rate at night", "on_time"),
+    ("hello", None),
+])
+def test_metric_order_of_keywords(question, metric):
+    assert find_metric(question) == metric
+
+
+@pytest.mark.parametrize("question, weeks", [
+    ("orders overall", (1, 16)),
+    ("orders since launch", (9, 16)),
+    ("orders before launch", (1, 8)),
+    ("gmv in week 12", (12, 12)),
+    ("orders in weeks 9 to 12", (9, 12)),
+    ("orders in weeks 12-9", (9, 12)),
+    ("orders in week 30", None),
+])
+def test_weeks(question, weeks):
+    assert find_weeks(question) == weeks
+
+
+def test_groups():
+    assert find_groups("orders for free delivery") == ["free_delivery"]
+    assert find_groups("control group orders") == ["control"]
+    assert find_groups("orders") == []
+
+
+def test_hyderabad_night_since_launch_matches_the_sql_answers(orders):
+    r = answer("margin per order in hyderabad at night since launch", orders)
+    assert r["ok"] and r["orders"] == 5061
+    assert round(r["value"], 2) == -52.14
+    t = answer("total margin hyderabad night since launch", orders)
+    assert round(t["value"], 2) == -263896.16
+
+
+def test_whole_dataset_and_night_numbers(orders):
+    assert answer("how many orders", orders)["value"] == 316981
+    assert round(answer("average order value at night", orders)["value"], 2) == 475.08
+    assert round(answer("on-time rate at night", orders)["value"], 2) == 80.31
+    assert round(answer("repeat rate at night", orders)["value"], 2) == 85.72
+
+
+def test_questions_that_cannot_be_answered_say_so(orders):
+    assert answer("hello", orders)["ok"] is False
+    assert answer("orders in week 30", orders)["ok"] is False

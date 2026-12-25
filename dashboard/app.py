@@ -11,6 +11,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from ask import answer
 from filters import apply_filters
 from kpis import kpis
 
@@ -31,10 +32,84 @@ def load_forecast():
     return pd.read_csv(HERE / "night_forecast.csv")
 
 
+def show_value(metric, v):
+    """A number from the chat, written the way the headline tiles write it."""
+    if metric == "orders":
+        return f"{int(v):,}"
+    if metric in ("repeat_rate", "on_time"):
+        return f"{v:.1f}%"
+    if metric in ("aov", "margin_per_order"):
+        return inr(v, 2)
+    return inr(v)
+
+
 def inr(x, decimals=0):
     """Rupee amount with the minus sign in front: -₹64.74, not ₹-64.74."""
     sign = "-" if x < 0 else ""
     return f"{sign}₹{abs(x):,.{decimals}f}"
+
+
+def forecast_tab(orders):
+    """The forecast tab. It does not use the sidebar filters."""
+    st.caption("This forecast covers all night orders in all four cities. The sidebar filters do not apply here.")
+    fc = load_forecast()
+    actual = fc[fc["kind"] == "actual"]
+    fut = fc[fc["kind"] == "forecast"]
+    # the forecast line starts from the last actual week so the chart reads as one line
+    joined = pd.concat([actual.tail(1), fut])
+    fig = go.Figure()
+    fig.add_scatter(x=fut["launch_week"], y=fut["high"], mode="lines", line={"width": 0},
+                    showlegend=False, hoverinfo="skip")
+    fig.add_scatter(x=fut["launch_week"], y=fut["low"], mode="lines", line={"width": 0}, fill="tonexty",
+                    fillcolor="rgba(99,110,250,0.2)", name="Range from past forecast errors (80%)", hoverinfo="skip")
+    fig.add_scatter(x=actual["launch_week"], y=actual["orders"], mode="lines+markers", name="Actual")
+    fig.add_scatter(x=joined["launch_week"], y=joined["orders"], mode="lines+markers",
+                    line={"dash": "dash"}, name="Forecast")
+    fig.update_layout(xaxis_title="Week since launch (week 9 = 23 Nov to 29 Nov)",
+                      yaxis_title="Night orders per week", yaxis_rangemode="tozero")
+    st.plotly_chart(fig, width="stretch")
+    low, high, level = int(fut["low"].iloc[0]), int(fut["high"].iloc[0]), int(fut["orders"].iloc[0])
+    st.write(f"Forecast for the next 4 weeks: about {level:,} night orders a week "
+             f"(about {level // 7:,} a night), range {low:,} to {high:,}.")
+    st.caption("Method: the last week's level held flat for 4 weeks. Chosen because it had the lowest error "
+               "when forecasts were tested on past weeks. The range comes from how far those tests missed "
+               "(80% of misses were within 6.4%). Only 8 weeks of night data exist, so the range is "
+               "deliberately wide, and it cannot see events outside those 8 weeks.")
+    night_rows = orders[orders["period"] == "Night"]
+    per_store_night = level / 7 / night_rows["store_id"].nunique()
+    needed = 2300 / night_rows["variable_margin"].mean()
+    st.write(f"What it means for the money: at this level a night-enabled store handles about "
+             f"{per_store_night:.0f} orders a night. At the current average of "
+             f"{inr(night_rows['variable_margin'].mean(), 2)} margin per night order (before store cost), a store "
+             f"needs about {needed:.0f} orders a night to cover its ₹2,300 nightly cost. If nothing changes, "
+             f"night stores stay below break-even.")
+
+
+def ask_tab(orders):
+    """The chat tab. It does not use the sidebar filters: the question sets its own."""
+    st.write("Type a question. It is read with fixed keywords (no AI model), calculated from the same "
+             "order data and the same formulas as the rest of this page, and the page shows how it was read.")
+    st.caption("Try: margin per order in Hyderabad at night since launch / how many orders in Mumbai in week 12 / "
+               "repeat rate at night / on-time rate in the morning / total margin for free delivery since launch / "
+               "average order value before launch. Name a number (orders, GMV, average order value, margin per "
+               "order, total margin, repeat rate, on-time); cities, hour bands, weeks and experiment groups "
+               "are optional. Weeks are 1 to 16 and week 9 is the launch week.")
+    question = st.text_input("Your question", placeholder="margin per order in Hyderabad at night since launch")
+    if question:
+        r = answer(question, orders)
+        if not r["ok"]:
+            st.warning(r["message"])
+        else:
+            st.metric(r["metric"].replace("_", " ").capitalize(), show_value(r["metric"], r["value"]))
+            every_city = len(r["cities"]) == orders["city"].nunique()
+            st.write("**How I read your question**")
+            st.write(f"- Number: {r['metric'].replace('_', ' ')}")
+            st.write(f"- Cities: {'all' if every_city else ', '.join(r['cities'])}")
+            st.write(f"- Hour bands: {'all' if len(r['bands']) == 4 else ', '.join(r['bands'])}")
+            st.write(f"- Weeks: {r['weeks'][0]} to {r['weeks'][1]}")
+            st.write(f"- Experiment groups: {', '.join(r['groups'])} (the group each customer was assigned to)")
+            st.caption(f"Based on {r['orders']:,} delivered orders. Repeat rate is the share of customers with "
+                       "2 or more orders inside the selection. Margin includes the night store cost.")
 
 
 def main():
@@ -57,7 +132,12 @@ def main():
     df = apply_filters(orders, cities, bands, weeks, groups)
     k = kpis(df)
     if k is None:
-        st.warning("No orders match these filters.")
+        st.warning("No orders match these filters. The forecast and the chat do not use the sidebar filters.")
+        tab_forecast, tab_ask = st.tabs(["Night demand forecast", "Ask the data"])
+        with tab_forecast:
+            forecast_tab(orders)
+        with tab_ask:
+            ask_tab(orders)
         return
 
     # ---- Headline numbers ----
@@ -73,8 +153,8 @@ def main():
     c6.metric("On-time", f"{k['on_time']:.1f}%",
               help="Delivered within the promised minutes. Night promises 15, day promises 10.")
 
-    tab1, tab2, tab3, tab4 = st.tabs(
-        ["Overview", "Drill-down: city, store, day", "Experiment", "Night demand forecast"])
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(
+        ["Overview", "Drill-down: city, store, day", "Experiment", "Night demand forecast", "Ask the data"])
 
     # ---- Tab 1: overview ----
     with tab1:
@@ -145,31 +225,11 @@ def main():
         st.caption("Free delivery lifted night orders, but the lift shrank week by week and each free order "
                    "gives up the ₹25 fee, so margin per assigned user fell.")
 
-    # ---- Tab 4: night demand forecast (all cities, all night orders; the sidebar filters do not apply) ----
     with tab4:
-        fc = load_forecast()
-        actual = fc[fc["kind"] == "actual"]
-        fut = fc[fc["kind"] == "forecast"]
-        # the forecast line starts from the last actual week so the chart reads as one line
-        joined = pd.concat([actual.tail(1), fut])
-        fig = go.Figure()
-        fig.add_scatter(x=fut["launch_week"], y=fut["high"], mode="lines", line={"width": 0},
-                        showlegend=False, hoverinfo="skip")
-        fig.add_scatter(x=fut["launch_week"], y=fut["low"], mode="lines", line={"width": 0}, fill="tonexty",
-                        fillcolor="rgba(99,110,250,0.2)", name="Likely range (80%)", hoverinfo="skip")
-        fig.add_scatter(x=actual["launch_week"], y=actual["orders"], mode="lines+markers", name="Actual")
-        fig.add_scatter(x=joined["launch_week"], y=joined["orders"], mode="lines+markers",
-                        line={"dash": "dash"}, name="Forecast")
-        fig.update_layout(xaxis_title="Week since launch (week 9 = 23 Nov to 29 Nov)",
-                          yaxis_title="Night orders per week", yaxis_rangemode="tozero")
-        st.plotly_chart(fig, width="stretch")
-        low, high, level = int(fut["low"].iloc[0]), int(fut["high"].iloc[0]), int(fut["orders"].iloc[0])
-        st.write(f"Forecast for the next 4 weeks: about {level:,} night orders a week "
-                 f"(about {level // 7:,} a night), likely range {low:,} to {high:,}.")
-        st.caption("Method: the last week's level held flat for 4 weeks. Chosen because it had the lowest error "
-                   "when forecasts were tested on past weeks. The range comes from how far those tests missed "
-                   "(80% of misses were within 6.4%). Only 8 weeks of night data exist, so the range is "
-                   "deliberately wide, and it cannot see events outside those 8 weeks.")
+        forecast_tab(orders)
+
+    with tab5:
+        ask_tab(orders)
 
 
 main()
