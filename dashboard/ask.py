@@ -17,10 +17,20 @@ BAND_WORDS = {
 }
 
 
+CITY_ALIASES = {"bangalore": "Bengaluru", "bombay": "Mumbai", "gurgaon": "Gurugram"}   # other common spellings
+OTHER_PLACES = ["new delhi", "delhi", "chennai", "kolkata", "pune", "ahmedabad", "jaipur", "lucknow", "noida",
+                "ghaziabad", "faridabad", "chandigarh", "surat", "indore", "bhopal", "kanpur", "nagpur",
+                "kochi", "patna", "goa"]                                                  # real places, not in the data
+
+
 def find_cities(question, all_cities):
-    """Cities named in the question, spelled as in the data. Case does not matter."""
+    """Cities named in the question, spelled as in the data. Case does not matter; common alternative spellings work."""
     q = question.lower()
-    return [c for c in all_cities if c.lower() in q]
+    named = {c for c in all_cities if c.lower() in q}
+    for alias, city in CITY_ALIASES.items():
+        if re.search(rf"\b{alias}\b", q) and city in all_cities:
+            named.add(city)
+    return [c for c in all_cities if c in named]
 
 
 DAY_BANDS = ["Morning 04-11", "Afternoon 12-17", "Evening 18-23"]
@@ -31,7 +41,8 @@ def find_bands(question):
     """Hour bands named in the question, spelled as in the data. 'Daytime' means the three non-night bands."""
     q = question.lower()
     found = [band for word, band in BAND_WORDS.items() if word in q]
-    if any(w in q for w in DAY_WORDS):
+    standalone_day = re.search(r"(?<!per )(?<!each )(?<!every )(?<!by )(?<!a )\bday\b", q)   # 'day orders', not 'per day'
+    if any(w in q for w in DAY_WORDS) or standalone_day:
         found += [b for b in DAY_BANDS if b not in found]
     return found
 
@@ -114,16 +125,33 @@ def find_groups(question):
 
 
 PLACE_OK = {"the", "all", "total", "week", "weeks", "launch", "each", "every", "both", "free", "control",
-            "overall", "general", "daytime", "day"}
+            "overall", "general", "daytime", "day", "customers", "users", "orders"}
 
 
 def find_unknown_place(question, all_cities):
-    """A word after 'in' or 'at' that the chat does not understand, such as a city that is not in the data."""
+    """A place the chat does not have: a real city that is not in the data, or an unknown word after 'in', 'at', 'for' or 'from'."""
     q = question.lower()
-    known = {c.lower() for c in all_cities} | set(BAND_WORDS) | PLACE_OK
-    for word in re.findall(r"\b(?:in|at)\s+([a-z]+)", q):
+    known = {c.lower() for c in all_cities} | set(CITY_ALIASES) | set(BAND_WORDS) | PLACE_OK
+    for place in OTHER_PLACES:                                  # a real place that is not in the data, however it is worded
+        if re.search(rf"\b{place}\b", q):
+            return place
+    for word in re.findall(r"\b(?:in|at|for|from)\s+([a-z]+)", q):
         if word not in known:
             return word
+    return None
+
+
+NOT_SUPPORTED = ["per day", "each day", "by day", "daily", "per week", "by week", "weekly", "per city", "by city",
+                 "each city", "per store", "by store", "each store", "which city", "which store", "best", "worst",
+                 "highest", "lowest", "compare", " vs ", "versus"]
+
+
+def find_unsupported(question):
+    """A breakdown, ranking or comparison. The chat gives one number for one selection."""
+    q = f" {question.lower()} "
+    for phrase in NOT_SUPPORTED:
+        if phrase in q:
+            return phrase.strip()
     return None
 
 
@@ -137,6 +165,10 @@ def answer(question, orders):
                 "average order value, margin per order, total margin, repeat rate, on-time."}
     if weeks is None:
         return {"ok": False, "message": "Weeks run from 1 to 16 (week 9 is the launch week)."}
+    unsupported = find_unsupported(question)
+    if unsupported:
+        return {"ok": False, "message": f"I give one number for one selection, so I cannot do '{unsupported}'. "
+                "The Drill-down tab shows breakdowns by city, store and day, and the Experiment tab compares the groups."}
     unknown = find_unknown_place(question, all_cities)
     if unknown:
         return {"ok": False, "message": f"I do not have data for '{unknown}'. The cities in the data are "

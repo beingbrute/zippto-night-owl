@@ -77,6 +77,7 @@ def test_questions_that_cannot_be_answered_say_so(orders):
     assert answer("hello", orders)["ok"] is False
     assert answer("orders in week 30", orders)["ok"] is False
 
+
 # ---- Regression tests: wrong answers found by testing the live chat, each now fixed ----
 
 def test_net_gmv_is_read_as_net_of_refunds(orders):
@@ -104,3 +105,28 @@ def test_whole_week_number_is_read(orders):
     assert find_weeks("orders in week 100") is None
     assert find_weeks("orders in week 10") == (10, 10)
     assert answer("orders in week 100", orders)["ok"] is False
+
+
+# ---- Second round: other ways of wording the same questions, found by a second test of the live chat ----
+
+@pytest.mark.parametrize("question", ["orders for delhi", "delhi orders", "orders from delhi", "orders in noida"])
+def test_places_not_in_the_data_are_refused_however_they_are_worded(orders, question):
+    assert answer(question, orders)["ok"] is False
+
+
+def test_other_names_for_cities_in_the_data_work(orders):
+    assert answer("orders in bangalore at night", orders)["cities"] == ["Bengaluru"]
+    assert answer("gurgaon orders", orders)["cities"] == ["Gurugram"]
+    assert answer("orders in bombay", orders)["cities"] == ["Mumbai"]
+
+
+def test_standalone_day_means_daytime_but_per_day_is_not_daytime(orders):
+    assert answer("day orders since launch", orders)["value"] == 144383
+    assert find_bands("orders per day") == []
+
+
+@pytest.mark.parametrize("question", ["orders per day", "which city has the worst margin", "night vs day orders",
+                                      "margin by city", "weekly orders"])
+def test_breakdowns_rankings_and_comparisons_are_refused(orders, question):
+    r = answer(question, orders)
+    assert r["ok"] is False and "one number" in r["message"]
