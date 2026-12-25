@@ -23,15 +23,24 @@ def find_cities(question, all_cities):
     return [c for c in all_cities if c.lower() in q]
 
 
+DAY_BANDS = ["Morning 04-11", "Afternoon 12-17", "Evening 18-23"]
+DAY_WORDS = ("daytime", "day time", "during the day")
+
+
 def find_bands(question):
-    """Hour bands named in the question, spelled as in the data."""
+    """Hour bands named in the question, spelled as in the data. 'Daytime' means the three non-night bands."""
     q = question.lower()
-    return [band for word, band in BAND_WORDS.items() if word in q]
+    found = [band for word, band in BAND_WORDS.items() if word in q]
+    if any(w in q for w in DAY_WORDS):
+        found += [b for b in DAY_BANDS if b not in found]
+    return found
 
 
 METRIC_WORDS = [
     ("average order value", "aov"),
     ("aov", "aov"),
+    ("net gmv", "net_gmv"),
+    ("net of refunds", "net_gmv"),
     ("gmv", "gmv"),
     ("repeat", "repeat_rate"),
     ("on-time", "on_time"),
@@ -40,6 +49,18 @@ METRIC_WORDS = [
     ("margin", "margin_per_order"),
     ("orders", "orders"),
 ]
+
+
+METRIC_LABELS = {
+    "orders": "orders",
+    "gmv": "GMV (before refunds)",
+    "net_gmv": "net GMV (after refunds)",
+    "aov": "average order value",
+    "margin_per_order": "margin per order",
+    "total_margin": "total margin",
+    "repeat_rate": "repeat rate",
+    "on_time": "on-time rate",
+}
 
 
 def find_metric(question):
@@ -62,7 +83,7 @@ def find_weeks(question):
         return (1, 8)
     if "since launch" in q or "after launch" in q or "post-launch" in q:
         return (9, 16)
-    m = re.search(r"weeks?\s*(\d{1,2})(?:\s*(?:-|to|–)\s*(\d{1,2}))?", q)
+    m = re.search(r"weeks?\s*(\d+)(?:\s*(?:-|to|–)\s*(\d+))?", q)
     if m:
         first = int(m.group(1))
         last = int(m.group(2)) if m.group(2) else first
@@ -92,6 +113,20 @@ def find_groups(question):
     return found
 
 
+PLACE_OK = {"the", "all", "total", "week", "weeks", "launch", "each", "every", "both", "free", "control",
+            "overall", "general", "daytime", "day"}
+
+
+def find_unknown_place(question, all_cities):
+    """A word after 'in' or 'at' that the chat does not understand, such as a city that is not in the data."""
+    q = question.lower()
+    known = {c.lower() for c in all_cities} | set(BAND_WORDS) | PLACE_OK
+    for word in re.findall(r"\b(?:in|at)\s+([a-z]+)", q):
+        if word not in known:
+            return word
+    return None
+
+
 def answer(question, orders):
     """Read the question, apply the matching filters, return the number and how the question was read."""
     all_cities = sorted(orders["city"].unique())
@@ -102,6 +137,10 @@ def answer(question, orders):
                 "average order value, margin per order, total margin, repeat rate, on-time."}
     if weeks is None:
         return {"ok": False, "message": "Weeks run from 1 to 16 (week 9 is the launch week)."}
+    unknown = find_unknown_place(question, all_cities)
+    if unknown:
+        return {"ok": False, "message": f"I do not have data for '{unknown}'. The cities in the data are "
+                f"{', '.join(all_cities)}. I can also filter by hour band, week (1 to 16) and experiment group."}
     cities = find_cities(question, all_cities) or all_cities
     bands = find_bands(question) or ALL_BANDS
     groups = find_groups(question) or ALL_GROUPS
@@ -109,5 +148,5 @@ def answer(question, orders):
     k = kpis(df)
     if k is None:
         return {"ok": False, "message": "No orders match that combination."}
-    return {"ok": True, "metric": metric, "value": k[metric], "orders": k["orders"],
+    return {"ok": True, "metric": metric, "label": METRIC_LABELS[metric], "value": k[metric], "orders": k["orders"],
             "cities": cities, "bands": bands, "weeks": weeks, "groups": groups}

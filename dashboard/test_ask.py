@@ -76,3 +76,31 @@ def test_whole_dataset_and_night_numbers(orders):
 def test_questions_that_cannot_be_answered_say_so(orders):
     assert answer("hello", orders)["ok"] is False
     assert answer("orders in week 30", orders)["ok"] is False
+
+# ---- Regression tests: wrong answers found by testing the live chat, each now fixed ----
+
+def test_net_gmv_is_read_as_net_of_refunds(orders):
+    net = answer("net gmv in mumbai since launch", orders)
+    gross = answer("gmv in mumbai since launch", orders)
+    assert net["metric"] == "net_gmv"
+    assert round(net["value"], 2) == 29164027.49          # the SQL answer for Mumbai
+    assert gross["value"] > net["value"]
+
+
+def test_unknown_city_is_refused_not_ignored(orders):
+    r = answer("orders in delhi", orders)
+    assert r["ok"] is False and "delhi" in r["message"]
+    assert answer("orders in october", orders)["ok"] is False
+    assert answer("orders in the morning", orders)["ok"] is True       # words we do understand still work
+    assert answer("how many orders in total", orders)["ok"] is True
+
+
+def test_daytime_means_the_three_non_night_bands(orders):
+    assert find_bands("daytime orders") == ["Morning 04-11", "Afternoon 12-17", "Evening 18-23"]
+    assert answer("daytime orders since launch", orders)["value"] == 144383      # 173,726 all minus 29,343 night
+
+
+def test_whole_week_number_is_read(orders):
+    assert find_weeks("orders in week 100") is None
+    assert find_weeks("orders in week 10") == (10, 10)
+    assert answer("orders in week 100", orders)["ok"] is False

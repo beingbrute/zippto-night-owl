@@ -4,6 +4,7 @@ Reads dashboard/orders_slim.csv.gz (one row per delivered order, margin already 
 and dashboard/assigned_users.csv (experiment group sizes). Every number on the page is
 calculated from the rows left after the sidebar filters.
 """
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -77,11 +78,12 @@ def forecast_tab(orders):
                "deliberately wide, and it cannot see events outside those 8 weeks.")
     night_rows = orders[orders["period"] == "Night"]
     per_store_night = level / 7 / night_rows["store_id"].nunique()
-    needed = 2300 / night_rows["variable_margin"].mean()
+    exact = 2300 / night_rows["variable_margin"].mean()
+    needed = math.ceil(exact)          # whole orders: 47 would fall short, so round up
     st.write(f"What it means for the money: at this level a night-enabled store handles about "
              f"{per_store_night:.0f} orders a night. At the current average of "
              f"{inr(night_rows['variable_margin'].mean(), 2)} margin per night order (before store cost), a store "
-             f"needs about {needed:.0f} orders a night to cover its ₹2,300 nightly cost. If nothing changes, "
+             f"needs at least {needed} orders a night to cover its ₹2,300 nightly cost ({exact:.1f} before rounding up). If nothing changes, "
              f"night stores stay below break-even.")
 
 
@@ -100,10 +102,10 @@ def ask_tab(orders):
         if not r["ok"]:
             st.warning(r["message"])
         else:
-            st.metric(r["metric"].replace("_", " ").capitalize(), show_value(r["metric"], r["value"]))
+            st.metric(r["label"][0].upper() + r["label"][1:], show_value(r["metric"], r["value"]))
             every_city = len(r["cities"]) == orders["city"].nunique()
             st.write("**How I read your question**")
-            st.write(f"- Number: {r['metric'].replace('_', ' ')}")
+            st.write(f"- Number: {r['label']}")
             st.write(f"- Cities: {'all' if every_city else ', '.join(r['cities'])}")
             st.write(f"- Hour bands: {'all' if len(r['bands']) == 4 else ', '.join(r['bands'])}")
             st.write(f"- Weeks: {r['weeks'][0]} to {r['weeks'][1]}")
