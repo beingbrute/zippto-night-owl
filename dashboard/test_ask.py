@@ -130,3 +130,48 @@ def test_standalone_day_means_daytime_but_per_day_is_not_daytime(orders):
 def test_breakdowns_rankings_and_comparisons_are_refused(orders, question):
     r = answer(question, orders)
     assert r["ok"] is False and "one number" in r["message"]
+
+
+@pytest.mark.parametrize("question", ["night orders for free-delivery users", "night orders for free_delivery users",
+                                      "night orders for free delivery users"])
+def test_free_delivery_written_with_a_hyphen_or_underscore(orders, question):
+    assert find_groups(question) == ["free_delivery"]
+    assert answer(question, orders)["value"] == 15754        # night orders from the free-delivery group
+
+
+@pytest.mark.parametrize("question, weeks", [
+    ("orders in weeks 9 and 10", (9, 10)),
+    ("orders in week 9 and week 10", (9, 10)),
+    ("orders in week 9, 10", (9, 10)),
+    ("orders in weeks 9, 10 and 11", (9, 11)),
+    ("orders in weeks 9 to 10", (9, 10)),
+])
+def test_weeks_written_as_a_list_in_a_row(orders, question, weeks):
+    assert find_weeks(question) == weeks
+    assert answer(question, orders)["weeks"] == weeks
+
+
+def test_two_weeks_listed_give_the_two_weeks_together(orders):
+    assert answer("orders in weeks 9 and 10", orders)["value"] == 43863
+
+
+@pytest.mark.parametrize("question", ["orders in weeks 9 and 12", "orders in weeks 1, 3 and 5"])
+def test_separate_weeks_are_refused_not_guessed(orders, question):
+    r = answer(question, orders)
+    assert r["ok"] is False and "follow each other" in r["message"]
+
+
+def test_a_listed_week_that_does_not_exist_is_refused(orders):
+    assert find_weeks("orders in weeks 9 and 100") is None
+    assert answer("orders in weeks 9 and 100", orders)["ok"] is False
+
+
+@pytest.mark.parametrize("question", ["night orders per user since launch", "orders per customer",
+                                      "margin per user at night", "orders per hour"])
+def test_per_user_and_per_hour_numbers_are_refused(orders, question):
+    r = answer(question, orders)
+    assert r["ok"] is False and "one number for one selection" in r["message"]
+
+
+def test_margin_per_order_is_still_answered(orders):
+    assert answer("margin per order at night since launch", orders)["ok"] is True

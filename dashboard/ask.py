@@ -83,17 +83,30 @@ def find_metric(question):
     return None
 
 
+NOT_IN_A_ROW = "not in a row"        # weeks named one by one that do not make one block, e.g. 'weeks 9 and 12'
+
+
 def find_weeks(question):
     """Week range named in the question, as (first, last). Weeks are the dashboard's weeks: 1 to 16, week 9 = launch week.
 
-    Understands: 'before launch', 'since launch' / 'after launch', 'week 12', 'weeks 9 to 12', 'weeks 9-12'.
+    Understands: 'before launch', 'since launch' / 'after launch', 'week 12', 'weeks 9 to 12', 'weeks 9-12',
+    and weeks in a row written as a list ('weeks 9 and 10', 'week 9, 10 and 11').
     No week named means all 16 weeks. A week outside 1 to 16 gives None.
+    Weeks named one by one that are not in a row ('weeks 9 and 12') give NOT_IN_A_ROW: the chat does not guess.
     """
     q = question.lower()
     if "before launch" in q or "pre-launch" in q:
         return (1, 8)
     if "since launch" in q or "after launch" in q or "post-launch" in q:
         return (9, 16)
+    listed = re.search(r"weeks?\s*(\d+(?:\s*(?:,|and|&)\s*(?:weeks?\s*)?\d+)+)", q)
+    if listed:
+        numbers = sorted(int(n) for n in re.findall(r"\d+", listed.group(1)))
+        if numbers[0] < 1 or numbers[-1] > 16:
+            return None
+        if numbers == list(range(numbers[0], numbers[-1] + 1)):
+            return (numbers[0], numbers[-1])
+        return NOT_IN_A_ROW
     m = re.search(r"weeks?\s*(\d+)(?:\s*(?:-|to|–)\s*(\d+))?", q)
     if m:
         first = int(m.group(1))
@@ -116,7 +129,7 @@ ALL_BANDS = list(BAND_WORDS.values())
 
 def find_groups(question):
     """Experiment groups named in the question, spelled as in the data."""
-    q = question.lower()
+    q = question.lower().replace("-", " ").replace("_", " ")     # 'free-delivery' and 'free_delivery' read as 'free delivery'
     found = []
     for word, group in GROUP_WORDS.items():
         if word in q and group not in found:
@@ -143,7 +156,8 @@ def find_unknown_place(question, all_cities):
 
 NOT_SUPPORTED = ["per day", "each day", "by day", "daily", "per week", "by week", "weekly", "per city", "by city",
                  "each city", "per store", "by store", "each store", "which city", "which store", "best", "worst",
-                 "highest", "lowest", "compare", " vs ", "versus"]
+                 "highest", "lowest", "compare", " vs ", "versus",
+                 "per user", "per customer", "per buyer", "each user", "each customer", "per hour", "by hour"]
 
 
 def find_unsupported(question):
@@ -165,6 +179,9 @@ def answer(question, orders):
                 "average order value, margin per order, total margin, repeat rate, on-time."}
     if weeks is None:
         return {"ok": False, "message": "Weeks run from 1 to 16 (week 9 is the launch week)."}
+    if weeks == NOT_IN_A_ROW:
+        return {"ok": False, "message": "I can read weeks that follow each other, like 'weeks 9 to 12', "
+                "but not separate weeks. Ask for one block of weeks."}
     unsupported = find_unsupported(question)
     if unsupported:
         return {"ok": False, "message": f"I give one number for one selection, so I cannot do '{unsupported}'. "

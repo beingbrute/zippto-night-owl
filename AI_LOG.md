@@ -12,7 +12,7 @@ I used ChatGPT and Claude for this solo project. The [README](README.md) gives t
 
 - I ran the [SQL runner](scripts/02_run_sql.py). Q1 counts cleaned deliveries. Q10 and Q11 read the raw orders because cleaning removes duplicates and converts timestamps. The three results matched the cleaning log at 316,981 deliveries, 3,702 duplicates and 102,224 UTC rows.
 - I ran the [pandas checks](scripts/02_check_pandas.py) to compare Q2–Q9 with the SQL results. Both methods use the same cleaned files, so this checks the calculations and cannot catch every cleaning error.
-- I ran the dashboard tests with `python -m pytest -q dashboard`. All 46 passed. Live testing also exposed question wordings that earlier tests missed.
+- I ran the dashboard tests with `python -m pytest -q dashboard`. All 63 passed. Live testing also exposed question wordings that earlier tests missed.
 - I ran script 09 to verify two figures in the report. Converting UTC to IST changed the night flag on 17,710 raw rows. Free delivery increased the observed daytime average by 0.0326 orders per assigned user. The 95% interval (−0.0260 to +0.0912) includes zero, so the experiment provides no clear evidence of a daytime effect.
 
 ## Errors found and corrected
@@ -31,7 +31,7 @@ Claude's initial intervals for average order value and contribution per order tr
 
 ### Dashboard and chat
 
-Live checks revealed that the parser could return gross GMV for net GMV, ignore Delhi, misread a daytime request, and mishandle week 100. The parser and regression tests were updated (31 tests became 46). The chat still uses keyword rules, so the dashboard displays the filters it inferred. A headless run of 135 filter combinations found one crash in the dashboard page, which Claude wrote: with weeks 1 to 8 selected, the Experiment tab failed on an empty table. It now shows a message instead. The tests only cover cases someone thought of.
+Live checks revealed that the parser could return gross GMV for net GMV, ignore Delhi, misread a daytime request, and mishandle week 100. The parser and regression tests were updated (31 tests became 46). The chat still uses keyword rules, so the dashboard displays the filters it inferred. A headless run of 135 filter combinations found one crash in the dashboard page, which Claude wrote: with weeks 1 to 8 selected, the Experiment tab failed on an empty table. It now shows a message instead. The tests only cover cases someone thought of. A later ChatGPT audit rebuilt the repository and found three more wordings that returned a wrong number without saying so: "free-delivery" with a hyphen was read as no group, "weeks 9 and 10" was read as week 9 alone, and "night orders per user" returned total orders. Claude reproduced all three on the data. The parser now handles the hyphen, reads weeks in a row, refuses separate weeks and refuses per-user numbers, and 17 tests were added (63 in total).
 
 The forecast tab also rounded the break-even threshold to 47 orders. At ₹48.71 per order, 47 orders contribute only ₹2,289.37 against ₹2,300 in store costs. The dashboard now rounds up to 48.
 

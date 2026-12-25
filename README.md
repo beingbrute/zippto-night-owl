@@ -39,7 +39,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run dashboard/app.py
 ```
 
-The default view covers all 16 weeks (316,981 delivered orders). Select weeks 9–16 for the launch period (173,726 orders). With all cities and groups selected, choose Night alone to reproduce 29,343 orders, −₹21.52 contribution per order and an 85.72% repeat rate. For daytime results, keep weeks 9–16 and select Morning, Afternoon and Evening together: 144,383 orders and +₹97.17.
+The default view covers all 16 weeks (316,981 delivered orders). Select weeks 9–16 for the launch period (173,726 orders). With all cities and groups selected, choose Night alone to reproduce 29,343 orders, −₹21.52 contribution per order and an 85.7% repeat rate (the tile shows one decimal). For daytime results, keep weeks 9–16 and select Morning, Afternoon and Evening together: 144,383 orders and +₹97.17.
 
 ## Reproduce the analysis
 
@@ -103,7 +103,8 @@ The chat uses keyword rules. Check the filters shown with each answer, as unfami
 - It answers eight numbers: orders, GMV, net GMV, average order value, margin per order, total margin, repeat rate, on-time %.
 - It can narrow by city, hour band (night, day, morning, afternoon, evening), week and experiment group (control or free delivery).
 - It rejects recognised requests for rankings, breakdowns, comparisons and unsupported locations. Use the drill-down tab for city and store comparisons.
-- It gives one number per question.
+- It gives one number per question. Per-user and per-hour numbers are refused; the Experiment tab has per-user figures.
+- It reads weeks in a row ("weeks 9 to 12", "weeks 9 and 10"). Separate weeks such as "weeks 9 and 12" are refused.
 - A word that contains "night" is read as the night band. A single "order" on its own is not read as "orders".
 - The sidebar filters do not apply to the chat tab.
 - Repeat rate is computed inside the selection asked about.
