@@ -7,7 +7,7 @@ Method (kept deliberately simple, only 8 weeks of night data exist):
   4. Compare windows on the SAME cut-offs (4 or more weeks of history), so no window is judged on easier cases.
      Pick the window with the lowest average absolute % error.
   5. Range = 80th percentile of the absolute % errors of the chosen window over all its cut-offs (up and down).
-Writes output/night_forecast.csv and output/night_forecast.json.
+Writes output/night_forecast.csv, output/night_forecast.json and dashboard/night_forecast.csv.
 """
 import json
 from pathlib import Path
@@ -59,6 +59,12 @@ weeks["per_night"] = round(level / 7)
 
 Path("output").mkdir(exist_ok=True)
 weeks.to_csv("output/night_forecast.csv", index=False)
+
+# Copy for the dashboard: 8 weeks of actuals, then the 4 forecast weeks with their range
+hist = pd.DataFrame({"launch_week": range(1, 9), "kind": "actual", "orders": y, "low": np.nan, "high": np.nan})
+fut = weeks.assign(kind="forecast", orders=weeks["forecast"])[["launch_week", "kind", "orders", "low", "high"]]
+pd.concat([hist, fut]).to_csv("dashboard/night_forecast.csv", index=False)
+
 Path("output/night_forecast.json").write_text(json.dumps(
     {"window_chosen": best, "backtests": results, "band_pct": band * 100, "level": level,
      "weekly_history": y.tolist()}, indent=2, default=float))

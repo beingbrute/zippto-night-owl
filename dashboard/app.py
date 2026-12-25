@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 from filters import apply_filters
@@ -23,6 +24,11 @@ def load_data():
     orders = pd.read_csv(HERE / "orders_slim.csv.gz", parse_dates=["date"])
     users = pd.read_csv(HERE / "assigned_users.csv")
     return orders, users
+
+
+@st.cache_data
+def load_forecast():
+    return pd.read_csv(HERE / "night_forecast.csv")
 
 
 def inr(x, decimals=0):
@@ -67,7 +73,8 @@ def main():
     c6.metric("On-time", f"{k['on_time']:.1f}%",
               help="Delivered within the promised minutes. Night promises 15, day promises 10.")
 
-    tab1, tab2, tab3 = st.tabs(["Overview", "Drill-down: city, store, day", "Experiment"])
+    tab1, tab2, tab3, tab4 = st.tabs(
+        ["Overview", "Drill-down: city, store, day", "Experiment", "Night demand forecast"])
 
     # ---- Tab 1: overview ----
     with tab1:
@@ -137,6 +144,32 @@ def main():
                      width="stretch")
         st.caption("Free delivery lifted night orders, but the lift shrank week by week and each free order "
                    "gives up the ₹25 fee, so margin per assigned user fell.")
+
+    # ---- Tab 4: night demand forecast (all cities, all night orders; the sidebar filters do not apply) ----
+    with tab4:
+        fc = load_forecast()
+        actual = fc[fc["kind"] == "actual"]
+        fut = fc[fc["kind"] == "forecast"]
+        # the forecast line starts from the last actual week so the chart reads as one line
+        joined = pd.concat([actual.tail(1), fut])
+        fig = go.Figure()
+        fig.add_scatter(x=fut["launch_week"], y=fut["high"], mode="lines", line={"width": 0},
+                        showlegend=False, hoverinfo="skip")
+        fig.add_scatter(x=fut["launch_week"], y=fut["low"], mode="lines", line={"width": 0}, fill="tonexty",
+                        fillcolor="rgba(99,110,250,0.2)", name="Likely range (80%)", hoverinfo="skip")
+        fig.add_scatter(x=actual["launch_week"], y=actual["orders"], mode="lines+markers", name="Actual")
+        fig.add_scatter(x=joined["launch_week"], y=joined["orders"], mode="lines+markers",
+                        line={"dash": "dash"}, name="Forecast")
+        fig.update_layout(xaxis_title="Week since launch (week 9 = 23 Nov to 29 Nov)",
+                          yaxis_title="Night orders per week", yaxis_rangemode="tozero")
+        st.plotly_chart(fig, width="stretch")
+        low, high, level = int(fut["low"].iloc[0]), int(fut["high"].iloc[0]), int(fut["orders"].iloc[0])
+        st.write(f"Forecast for the next 4 weeks: about {level:,} night orders a week "
+                 f"(about {level // 7:,} a night), likely range {low:,} to {high:,}.")
+        st.caption("Method: the last week's level held flat for 4 weeks. Chosen because it had the lowest error "
+                   "when forecasts were tested on past weeks. The range comes from how far those tests missed "
+                   "(80% of misses were within 6.4%). Only 8 weeks of night data exist, so the range is "
+                   "deliberately wide, and it cannot see events outside those 8 weeks.")
 
 
 main()
